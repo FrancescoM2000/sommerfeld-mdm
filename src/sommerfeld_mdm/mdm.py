@@ -1,64 +1,49 @@
+"""Quintuplet MDM, base (++--, +-, 00). Unità naturali in GeV."""
+
 import numpy as np
 
+DeltaM = 0.166
+mZ = 91.1876
+mW = 80.379
+cW = mW / mZ
+sw2 = 1. - cW**2
+alpha2 = 0.0338
+alpha_em = alpha2 * sw2
 
-def mdm_quintupletQ0S0(M, delta=0.167):
-    """
-    Fermionic SU(2) quintuplet, Y=0.
-    Q=0, S=0, L=0 sector.
+V_inf = np.diag( [8 * DeltaM , 2 * DeltaM , 0.] )
+coulomb_coeffs = alpha_em * np.array( [4. , 1. , 0.] )
 
-    Basis:
-        0: chi++ chi--
-        1: chi+  chi-
-        2: chi0  chi0
 
-    LO potential and annihilation matrix:
-    Cirelli, Strumia & Tamburini (2007), eq. (16).
+def velocity_threshold( Mchi , Delta=DeltaM ):
+    return np.sqrt( 8 * Delta / Mchi ) , np.sqrt( 32 * Delta / Mchi )
 
-    All masses are in GeV.
-    """
 
-    # Electroweak parameters
-    alpha_em = 1 / 127.95
-    sin2_thetaW = 0.23122
-    cos2_thetaW = 1 - sin2_thetaW
+def potential( r ):
+    """Potenziale completo. Raggio scalare -> matrice, vettore -> (3,3,N)."""
+    radii = np.atleast_1d( r )
+    A = (alpha_em + alpha2 * cW**2 * np.exp( -mZ * radii )) / radii
+    B = alpha2 * np.exp( -mW * radii ) / radii
+    V = np.zeros( (3 , 3 , radii.size) )
+    V[0,0] = V_inf[0,0] - 4 * A
+    V[1,1] = V_inf[1,1] - A
+    V[0,1] = V[1,0] = -2 * B
+    V[1,2] = V[2,1] = -3 * np.sqrt( 2 ) * B
+    return V[:,:,0] if np.ndim( r ) == 0 else V
 
-    alpha2 = alpha_em / sin2_thetaW
 
-    mW = 80.377
-    mZ = 91.1876
+def annihilation_matrices( Mchi ):
+    prefactor = np.pi * alpha2**2 / (2 * Mchi**2)
+    root2 = np.sqrt( 2 )
+    Gamma_WW = prefactor * np.array( [[4 , 10 , 6 * root2] , [10 , 25 , 15 * root2] , [6 * root2 , 15 * root2 , 18]] )
+    Gamma_gg = 2 * prefactor * sw2**2 * np.array( [[16 , 4 , 0] , [4 , 1 , 0] , [0 , 0 , 0]] )
+    return Gamma_WW, Gamma_gg
 
-    # Asymptotic mass splittings
-    V_inf = np.diag([
-        8 * delta,
-        2 * delta,
-        0.0
-    ])
 
-    # Interaction potential
-    def V_eff(r):
-
-        A = (
-            alpha_em / r
-            + alpha2 * cos2_thetaW * np.exp(-mZ * r) / r
-        )
-
-        B = alpha2 * np.exp(-mW * r) / r
-
-        # Potential matrix: Cirelli et al., eq. (16)
-        return np.array([
-            [-4*A,        -2*B,           0.0],
-            [-2*B,        -A,    -3*np.sqrt(2)*B],
-            [0.0, -3*np.sqrt(2)*B,           0.0]
-        ])
-
-    # Annihilation matrix: Cirelli et al., eq. (16)
-    Gamma = (
-        3 * np.pi * alpha2**2 / (25 * M**2)
-        * np.array([
-            [12,              6,     2*np.sqrt(2)],
-            [6,               9,     5*np.sqrt(2)],
-            [2*np.sqrt(2), 5*np.sqrt(2),     6]
-        ])
-    )
-
-    return V_inf, V_eff, Gamma
+def annihilation_cross_sections( S , Mchi ):
+    """(sigma*v)_WW e (sigma*v)_gamma gamma per ingresso neutro, in cm^3/s."""
+    Gamma_WW, Gamma_gg = annihilation_matrices( Mchi )
+    neutral = S[:,2]
+    conversion = 0.389379338e-27 * 2.99792458e10
+    ww = 2 * np.vdot( neutral , Gamma_WW @ neutral ).real
+    gg = 2 * np.vdot( neutral , Gamma_gg @ neutral ).real
+    return ww * conversion, gg * conversion
